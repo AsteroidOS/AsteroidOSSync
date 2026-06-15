@@ -101,6 +101,8 @@ public class AsteroidBleManager extends BleManager {
                 mSynchronizationService.unsyncServices();
                 batteryCharacteristic = null;
                 mGattServices.clear();
+                if (sendingCharacteristics != null)
+                    sendingCharacteristics.clear();
             }
         };
     }
@@ -146,6 +148,10 @@ public class AsteroidBleManager extends BleManager {
 
             for (IConnectivityService service : mSynchronizationService.getServices().values()) {
                 BluetoothGattService bluetoothGattService = gatt.getService(service.getServiceUUID());
+                if (bluetoothGattService == null) {
+                    Log.w(TAG, "Service not exposed by watch, skipping: " + service.getServiceUUID());
+                    continue;
+                }
                 List<UUID> sendUuids = new ArrayList<>();
                 service.getCharacteristicUUIDs().forEach((uuid, direction) -> {
                     if (direction == IConnectivityService.Direction.TO_WATCH)
@@ -155,11 +161,13 @@ public class AsteroidBleManager extends BleManager {
 
                 for (UUID uuid : sendUuids) {
                     BluetoothGattCharacteristic characteristic = bluetoothGattService.getCharacteristic(uuid);
-                    sendingCharacteristics.put(uuid, characteristic);
-                    bluetoothGattService.addCharacteristic(characteristic);
+                    if (characteristic != null)
+                        sendingCharacteristics.put(uuid, characteristic);
                 }
                 recvCallbacks.forEach((characteristic, callback) -> {
                     BluetoothGattCharacteristic characteristic1 = bluetoothGattService.getCharacteristic(characteristic);
+                    if (characteristic1 == null)
+                        return;
                     removeNotificationCallback(characteristic1);
                     setNotificationCallback(characteristic1).with((device, data) -> callback.call(data.getValue()));
                     enableNotifications(characteristic1).enqueue();
