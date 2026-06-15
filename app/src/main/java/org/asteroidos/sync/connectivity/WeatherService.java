@@ -121,6 +121,10 @@ public class WeatherService implements IConnectivityService {
             if (mAlarmMgr != null) {
                 mAlarmMgr.cancel(mAlarmPendingIntent);
             }
+            if (mGPS != null) {
+                mGPS.stopUsingGPS();
+                mGPS = null;
+            }
             mSReceiver = null;
         }
 
