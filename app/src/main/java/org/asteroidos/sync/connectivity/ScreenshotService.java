@@ -59,6 +59,7 @@ import java.util.concurrent.TimeUnit;
 public class ScreenshotService implements IConnectivityService {
     private static final String NOTIFICATION_CHANNEL_ID = "screenshotservice_channel_id_01";
     private final int NOTIFICATION = 2726;
+    private static final int MAX_SCREENSHOT_SIZE = 10 * 1024 * 1024;
 
     private final Context mCtx;
     private final IAsteroidDevice mDevice;
@@ -94,6 +95,12 @@ public class ScreenshotService implements IConnectivityService {
             }
             if (mFirstNotify) {
                 size = bytesToInt(data);
+                if (size <= 0 || size > MAX_SCREENSHOT_SIZE) {
+                    mFirstNotify = true;
+                    mDownloading = false;
+                    totalData = null;
+                    return;
+                }
                 totalData = new byte[size];
                 mFirstNotify = false;
                 progress = 0;
@@ -111,12 +118,17 @@ public class ScreenshotService implements IConnectivityService {
                     mNM.notify(NOTIFICATION, notification);
                 }, 0, 1, TimeUnit.SECONDS);
             } else {
-                if (data.length + progress <= totalData.length)
-                    System.arraycopy(data, 0, totalData, progress, data.length);
-                progress += data.length;
+                if (totalData == null) return;
 
-                if (size == progress) {
-                    processUpdate.shutdown();
+                int remaining = totalData.length - progress;
+                int toCopy = Math.min(data.length, remaining);
+                if (toCopy > 0) {
+                    System.arraycopy(data, 0, totalData, progress, toCopy);
+                    progress += toCopy;
+                }
+
+                if (progress >= size) {
+                    stopProcessUpdate();
                     NotificationCompat.Builder notificationBuilder = new NotificationCompat.Builder(mCtx, NOTIFICATION_CHANNEL_ID)
                             .setContentTitle(mCtx.getText(R.string.screenshot))
                             .setLocalOnly(true);
@@ -147,6 +159,7 @@ public class ScreenshotService implements IConnectivityService {
 
                     Notification notification = notificationBuilder.build();
                     mNM.notify(NOTIFICATION, notification);
+                    resetDownload();
                 }
             }
         });
@@ -172,6 +185,22 @@ public class ScreenshotService implements IConnectivityService {
             } catch (IllegalArgumentException ignored) {
             }
             mSReceiver = null;
+        }
+        stopProcessUpdate();
+        mDownloading = false;
+        resetDownload();
+    }
+
+    private void resetDownload() {
+        totalData = null;
+        progress = 0;
+        size = 0;
+    }
+
+    private void stopProcessUpdate() {
+        if (processUpdate != null) {
+            processUpdate.shutdown();
+            processUpdate = null;
         }
     }
 
