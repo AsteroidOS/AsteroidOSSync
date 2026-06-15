@@ -22,6 +22,7 @@ import android.Manifest;
 import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -43,6 +44,7 @@ import android.provider.Settings;
 import android.util.Log;
 import android.view.MenuItem;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
@@ -84,11 +86,13 @@ public class MainActivity extends AppCompatActivity implements DeviceListFragmen
     public static final String PREFS_DEFAULT_MAC_ADDR = "defaultMacAddress";
     public static final String PREFS_DEFAULT_LOC_NAME = "defaultLocalName";
     private static final String TAG = "MainActivity";
+    private static final int BLUETOOTH_PERMISSIONS_REQUEST = 225;
     public static ArrayList<AppInfo> appInfoList;
     final Messenger mDeviceDetailMessenger = new Messenger(new MainActivity.SynchronizationHandler(this));
     public final ParcelUuid asteroidUUID = fromString(AsteroidUUIDS.SERVICE_UUID.toString());
     Messenger mSyncServiceMessenger;
     ActivityResultLauncher<Intent> mLocationEnableActivityLauncher;
+    ActivityResultLauncher<Intent> mBtEnableLauncher;
     LocationManager mLocationManager;
     /* Synchronization service events handling */
     private final ServiceConnection mConnection = new ServiceConnection() {
@@ -116,7 +120,7 @@ public class MainActivity extends AppCompatActivity implements DeviceListFragmen
             mListFragment.deviceDiscovered(result.getDevice());
             if (ActivityCompat.checkSelfPermission(getApplicationContext(), Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    ActivityCompat.requestPermissions(getParent(), new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 225);
+                    ActivityCompat.requestPermissions(MainActivity.this, new String[]{Manifest.permission.BLUETOOTH_CONNECT}, BLUETOOTH_PERMISSIONS_REQUEST);
                 }
                 return;
             }
@@ -128,6 +132,7 @@ public class MainActivity extends AppCompatActivity implements DeviceListFragmen
     private Fragment mPreviousFragment;
     private BluetoothLeScannerCompat mScanner;
     private SharedPreferences mPrefs;
+    private OnBackPressedCallback mBackCallback;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -153,7 +158,20 @@ public class MainActivity extends AppCompatActivity implements DeviceListFragmen
                 new ActivityResultContracts.StartActivityForResult(),
                 result -> btEnableAndScan()
         );
-        btEnable();
+        mBtEnableLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                result -> {
+                    if (result.getResultCode() == RESULT_OK)
+                        btEnableAndScan();
+                }
+        );
+        mBackCallback = new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                handleBack();
+            }
+        };
+        getOnBackPressedDispatcher().addCallback(this, mBackCallback);
 
         /* Start and/or attach to the Synchronization Service */
         mSyncServiceIntent = new Intent(this, SynchronizationService.class);
@@ -168,6 +186,7 @@ public class MainActivity extends AppCompatActivity implements DeviceListFragmen
                 f = mListFragment = new DeviceListFragment();
                 onScanRequested();
             } else {
+                btEnable();
                 setTitle(mPrefs.getString(PREFS_DEFAULT_LOC_NAME, ""));
                 f = mDetailFragment = new DeviceDetailFragment();
             }
@@ -175,7 +194,15 @@ public class MainActivity extends AppCompatActivity implements DeviceListFragmen
             FragmentTransaction ft = getSupportFragmentManager().beginTransaction();
             ft.add(R.id.flContainer, f);
             ft.commit();
+        } else {
+            reacquireFragments();
         }
+    }
+
+    private void reacquireFragments() {
+        Fragment f = getSupportFragmentManager().findFragmentById(R.id.flContainer);
+        mDetailFragment = f instanceof DeviceDetailFragment ? (DeviceDetailFragment) f : null;
+        mListFragment = f instanceof DeviceListFragment ? (DeviceListFragment) f : null;
     }
 
     @Override
@@ -271,13 +298,12 @@ public class MainActivity extends AppCompatActivity implements DeviceListFragmen
     @Override
     public boolean onOptionsItemSelected(MenuItem menuItem) {
         if (menuItem.getItemId() == android.R.id.home)
-            onBackPressed();
+            getOnBackPressedDispatcher().onBackPressed();
 
         return (super.onOptionsItemSelected(menuItem));
     }
 
-    @Override
-    public void onBackPressed() {
+    private void handleBack() {
         FragmentManager fm = getSupportFragmentManager();
         if (fm.getBackStackEntryCount() > 0) {
             fm.popBackStack();
@@ -285,15 +311,22 @@ public class MainActivity extends AppCompatActivity implements DeviceListFragmen
             ActionBar ab = getSupportActionBar();
             if (ab != null)
                 ab.setDisplayHomeAsUpEnabled(false);
-        } else
-            finish();
-        try {
-            mDetailFragment = (DeviceDetailFragment) mPreviousFragment;
-        } catch (ClassCastException ignored1) {
             try {
-                mListFragment = (DeviceListFragment) mPreviousFragment;
-            } catch (ClassCastException ignored2) {
+                mDetailFragment = (DeviceDetailFragment) mPreviousFragment;
+            } catch (ClassCastException ignored1) {
+                try {
+                    mListFragment = (DeviceListFragment) mPreviousFragment;
+                } catch (ClassCastException ignored2) {
+                }
             }
+            if (mPreviousFragment == null) {
+                fm.executePendingTransactions();
+                reacquireFragments();
+            }
+        } else {
+            mBackCallback.setEnabled(false);
+            getOnBackPressedDispatcher().onBackPressed();
+            mBackCallback.setEnabled(true);
         }
     }
 
@@ -377,17 +410,32 @@ public class MainActivity extends AppCompatActivity implements DeviceListFragmen
         else if (mDetailFragment != null) mDetailFragment.scanningStarted();
     }
 
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions,
+                                           @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != BLUETOOTH_PERMISSIONS_REQUEST) return;
+        for (int result : grantResults)
+            if (result != PackageManager.PERMISSION_GRANTED) return;
+
+        startService(mSyncServiceIntent);
+        if (mListFragment != null)
+            btEnableAndScan();
+        else
+            btEnable();
+    }
+
     private void btEnable() {
-        BluetoothAdapter mBtAdapter;
-        mBtAdapter = BluetoothAdapter.getDefaultAdapter();
-        if (!mBtAdapter.isEnabled()) {
-            if (ActivityCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    ActivityCompat.requestPermissions(getParent(), new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 225);
-                }
+        BluetoothManager btManager = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+        BluetoothAdapter btAdapter = btManager != null ? btManager.getAdapter() : null;
+        if (btAdapter == null) return; // device has no Bluetooth
+        if (!btAdapter.isEnabled()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    && ActivityCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.BLUETOOTH_CONNECT}, BLUETOOTH_PERMISSIONS_REQUEST);
                 return;
             }
-            mBtAdapter.enable();
+            mBtEnableLauncher.launch(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE));
         }
     }
 
@@ -445,9 +493,7 @@ public class MainActivity extends AppCompatActivity implements DeviceListFragmen
                 break;
         }
 
-        finish();
-        overridePendingTransition(0, 0);
-        startActivity(getIntent());
+        recreate();
     }
 
     static private class SynchronizationHandler extends Handler {
