@@ -18,6 +18,7 @@
 
 package org.asteroidos.sync.services;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -25,11 +26,13 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothProfile;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -108,12 +111,23 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
         }
     };
 
+    public static boolean hasBluetoothConnectPermission(Context context) {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                || ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT)
+                        == PackageManager.PERMISSION_GRANTED;
+    }
+
     final void handleConnect() {
         if (mBleMngr == null) {
             mBleMngr = new AsteroidBleManager(getApplicationContext(), SynchronizationService.this);
             mBleMngr.setConnectionObserver(this);
         }
         if (mState == ConnectionState.STATUS_CONNECTED || mState == ConnectionState.STATUS_CONNECTING) return;
+        if (mBleMngr.getConnectionState() != BluetoothProfile.STATE_DISCONNECTED) return;
+        if (!hasBluetoothConnectPermission(this)) {
+            Log.w(TAG, "BLUETOOTH_CONNECT not granted, cannot connect");
+            return;
+        }
 
         mUserInitiatedDisconnect = false;
         mReconnectHandler.removeCallbacksAndMessages(null);
@@ -345,6 +359,9 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        updateNotification();
+        if (!mUserInitiatedDisconnect)
+            handleConnect();
         return START_STICKY;
     }
 
@@ -354,16 +371,16 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
     }
 
     private void showNotification() {
-        if (mDevice == null) return;
-
         CharSequence title = getText(R.string.app_name);
-        try {
-            String deviceName = mDevice.getName();
-            if (deviceName != null && !deviceName.isEmpty()) {
-                title = deviceName;
+        if (mDevice != null) {
+            try {
+                String deviceName = mDevice.getName();
+                if (deviceName != null && !deviceName.isEmpty()) {
+                    title = deviceName;
+                }
+            } catch (SecurityException e) {
+                e.printStackTrace();
             }
-        } catch (SecurityException e) {
-            e.printStackTrace();
         }
 
         String status = getString(R.string.disconnected);
@@ -394,13 +411,26 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
                 .build();
 
         mNM.notify(NOTIFICATION, notification);
-        startForeground(NOTIFICATION, notification);
+        if (!hasBluetoothConnectPermission(this)) {
+            Log.w(TAG, "BLUETOOTH_CONNECT not granted, not promoting to foreground");
+            return;
+        }
+        try {
+            startForeground(NOTIFICATION, notification);
+        } catch (SecurityException e) {
+            Log.e(TAG, "Could not promote to foreground", e);
+        }
     }
 
     @Override
     public void onDestroy() {
+        mUserInitiatedDisconnect = true;
+        mReconnectHandler.removeCallbacksAndMessages(null);
         unregisterReceiver(mBtStateReceiver);
-        mBleMngr.disconnect();
+        if (mBleMngr != null) {
+            mBleMngr.abort();
+            mBleMngr.disconnect().enqueue();
+        }
         mNM.cancel(NOTIFICATION);
     }
 
