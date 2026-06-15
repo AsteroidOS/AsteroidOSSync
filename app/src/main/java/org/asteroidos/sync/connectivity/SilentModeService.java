@@ -28,6 +28,7 @@ public class SilentModeService implements SharedPreferences.OnSharedPreferenceCh
     public static final String PREFS_NAME = "AppPreferences";
     public static final String PREF_RINGER = "PhoneRingModeOnConnection";
     private static final String PREF_ORIG_RINGER = "OriginalRingMode";
+    private static final String PREF_SILENCED = "SilencedOnConnection";
     private final SharedPreferences prefs;
     private Boolean notificationPref;
     private final AudioManager am;
@@ -44,8 +45,15 @@ public class SilentModeService implements SharedPreferences.OnSharedPreferenceCh
         if (notificationPref == null) {
             notificationPref = prefs.getBoolean(PREF_RINGER, false);
 
+            int currentRinger = am.getRingerMode();
+            if (currentRinger == AudioManager.RINGER_MODE_SILENT
+                    && prefs.getBoolean(PREF_SILENCED, false)) {
+                currentRinger = prefs.getInt(PREF_ORIG_RINGER, AudioManager.RINGER_MODE_NORMAL);
+            }
+
             SharedPreferences.Editor editor = prefs.edit();
-            editor.putInt(PREF_ORIG_RINGER, am.getRingerMode());
+            editor.putInt(PREF_ORIG_RINGER, currentRinger);
+            editor.putBoolean(PREF_SILENCED, notificationPref);
             editor.apply();
 
             if (notificationPref) {
@@ -62,17 +70,21 @@ public class SilentModeService implements SharedPreferences.OnSharedPreferenceCh
                 int origRingerMode = prefs.getInt(PREF_ORIG_RINGER, AudioManager.RINGER_MODE_NORMAL);
                 am.setRingerMode(origRingerMode);
             }
+            prefs.edit().putBoolean(PREF_SILENCED, false).apply();
 	    notificationPref = null;
         }
     }
 
     @Override
     public final void onSharedPreferenceChanged(SharedPreferences sharedPreferences, String key) {
+        if (!PREF_RINGER.equals(key))
+            return;
         notificationPref = prefs.getBoolean(PREF_RINGER, false);
         if (notificationPref) {
             am.setRingerMode(AudioManager.RINGER_MODE_SILENT);
         } else {
             am.setRingerMode(prefs.getInt(PREF_ORIG_RINGER, am.getRingerMode()));
         }
+        prefs.edit().putBoolean(PREF_SILENCED, notificationPref).apply();
     }
 }
