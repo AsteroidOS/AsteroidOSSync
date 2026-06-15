@@ -213,6 +213,10 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
 
     @Override
     public final void send(UUID characteristic, byte[] data, IConnectivityService service) {
+        if (mBleMngr == null || mState != ConnectionState.STATUS_CONNECTED) {
+            Log.w(TAG, "Dropping send to " + characteristic + ": not connected");
+            return;
+        }
         mBleMngr.send(characteristic, data);
         Log.d(TAG, characteristic.toString() + " " + Arrays.toString(data));
     }
