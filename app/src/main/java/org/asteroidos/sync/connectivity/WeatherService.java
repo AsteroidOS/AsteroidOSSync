@@ -18,6 +18,7 @@
 
 package org.asteroidos.sync.connectivity;
 
+import android.Manifest;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
@@ -25,11 +26,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.os.Handler;
+import android.content.pm.PackageManager;
+import android.location.Location;
+import android.location.LocationManager;
 import android.os.SystemClock;
 import android.preference.PreferenceManager;
 import android.util.Log;
 
+import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
 import org.asteroidos.sync.asteroid.IAsteroidDevice;
@@ -60,7 +64,7 @@ public class WeatherService implements IConnectivityService {
     public static final String PREFS_ZOOM = "zoom";
     public static final float PREFS_ZOOM_DEFAULT = (float) 7.0;
     public static final String PREFS_SYNC_WEATHER = "syncWeather";
-    public static final boolean PREFS_SYNC_WEATHER_DEFAULT = false;
+    public static final boolean PREFS_SYNC_WEATHER_DEFAULT = true;
     public static final String WEATHER_SYNC_INTENT = "org.asteroidos.sync.WEATHER_SYNC_REQUEST_LISTENER";
 
     private final IAsteroidDevice mDevice;
@@ -132,23 +136,66 @@ public class WeatherService implements IConnectivityService {
 
     }
 
+    @Nullable
+    public static Location getLastKnownLocation(Context ctx) {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+                && ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED)
+            return null;
+        LocationManager lm = (LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null)
+            return null;
+        Location best = null;
+        try {
+            for (String provider : lm.getProviders(true)) {
+                Location location = lm.getLastKnownLocation(provider);
+                if (location == null)
+                    continue;
+                if (best == null || location.getTime() > best.getTime())
+                    best = location;
+            }
+        } catch (SecurityException ignored) {
+        }
+        return best;
+    }
+
+    public static boolean isLocationSyncEnabled(SharedPreferences settings) {
+        if (settings.contains(PREFS_SYNC_WEATHER))
+            return settings.getBoolean(PREFS_SYNC_WEATHER, PREFS_SYNC_WEATHER_DEFAULT);
+
+        boolean enable = PREFS_SYNC_WEATHER_DEFAULT;
+        if (settings.contains(PREFS_LATITUDE) && settings.contains(PREFS_LONGITUDE)) {
+            float latitude = settings.getFloat(PREFS_LATITUDE, PREFS_LATITUDE_DEFAULT);
+            float longitude = settings.getFloat(PREFS_LONGITUDE, PREFS_LONGITUDE_DEFAULT);
+            if (latitude != PREFS_LATITUDE_DEFAULT || longitude != PREFS_LONGITUDE_DEFAULT)
+                enable = false;
+        }
+        settings.edit().putBoolean(PREFS_SYNC_WEATHER, enable).apply();
+        return enable;
+    }
+
     private void updateWeather() {
-        if (mSettings.getBoolean(PREFS_SYNC_WEATHER, PREFS_SYNC_WEATHER_DEFAULT)) {
+        boolean persistLocation = true;
+        if (isLocationSyncEnabled(mSettings)) {
             if (mGPS == null) {
                 mGPS = new GPSTracker(mCtx);
             }
             // Check if GPS enabled
             mGPS.updateLocation();
             if (mGPS.canGetLocation()) {
-                mLatitude = (float) mGPS.getLatitude();
-                mLongitude = (float) mGPS.getLongitude();
+                float latitude = (float) mGPS.getLatitude();
+                float longitude = (float) mGPS.getLongitude();
                 mGPS.gotLocation();
-                if(isNearNull(mLatitude) && isNearNull(mLongitude) ) {
-                    // We don't have a valid Location yet
-                    // Use the old location until we have a new one, recheck in 2 Minutes
-                    Handler handler = new Handler();
-                    handler.postDelayed(this::updateWeather, 1000 * 60 * 2);
-                    return;
+                if (!isNearNull(latitude) || !isNearNull(longitude)) {
+                    mLatitude = latitude;
+                    mLongitude = longitude;
+                } else {
+                    Location lastKnown = getLastKnownLocation(mCtx);
+                    if (lastKnown != null) {
+                        mLatitude = (float) lastKnown.getLatitude();
+                        mLongitude = (float) lastKnown.getLongitude();
+                    } else {
+                        Log.w("WeatherService", "No location fix yet, reusing the last synced one");
+                    }
                 }
             }
             // } else {
@@ -160,15 +207,29 @@ public class WeatherService implements IConnectivityService {
                 mGPS.stopUsingGPS();
                 mGPS = null;
             }
-            mLatitude = mSettings.getFloat(PREFS_LATITUDE, PREFS_LATITUDE_DEFAULT);
-            mLongitude = mSettings.getFloat(PREFS_LONGITUDE, PREFS_LONGITUDE_DEFAULT);
+            if (mSettings.contains(PREFS_LATITUDE) && mSettings.contains(PREFS_LONGITUDE)) {
+                mLatitude = mSettings.getFloat(PREFS_LATITUDE, PREFS_LATITUDE_DEFAULT);
+                mLongitude = mSettings.getFloat(PREFS_LONGITUDE, PREFS_LONGITUDE_DEFAULT);
+            } else {
+                Location location = getLastKnownLocation(mCtx);
+                if (location != null) {
+                    mLatitude = (float) location.getLatitude();
+                    mLongitude = (float) location.getLongitude();
+                } else {
+                    mLatitude = PREFS_LATITUDE_DEFAULT;
+                    mLongitude = PREFS_LONGITUDE_DEFAULT;
+                }
+                persistLocation = false;
+            }
         }
         updateWeather(mLatitude, mLongitude);
 
-        SharedPreferences.Editor editor = mSettings.edit();
-        editor.putFloat(WeatherService.PREFS_LATITUDE, mLatitude);
-        editor.putFloat(WeatherService.PREFS_LONGITUDE, mLongitude);
-        editor.apply();
+        if (persistLocation) {
+            SharedPreferences.Editor editor = mSettings.edit();
+            editor.putFloat(WeatherService.PREFS_LATITUDE, mLatitude);
+            editor.putFloat(WeatherService.PREFS_LONGITUDE, mLongitude);
+            editor.apply();
+        }
     }
 
     private boolean isNearNull(float coord) {
