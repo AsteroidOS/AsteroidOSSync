@@ -49,17 +49,17 @@ public class Notification {
 
         if (msgType == MsgType.POSTED) {
             xmlRequest = "<insert><id>" + id + "</id>";
-            if (!packageName.isEmpty())
+            if (packageName != null && !packageName.isEmpty())
                 xmlRequest += "<pn>" + packageName + "</pn>";
-            if (!vibration.isEmpty())
+            if (vibration != null && !vibration.isEmpty())
                 xmlRequest += "<vb>" + vibration + "</vb>";
-            if (!appName.isEmpty())
+            if (appName != null && !appName.isEmpty())
                 xmlRequest += "<an>" + appName + "</an>";
-            if (!appIcon.isEmpty())
+            if (appIcon != null && !appIcon.isEmpty())
                 xmlRequest += "<ai>" + appIcon + "</ai>";
-            if (!summary.isEmpty())
+            if (summary != null && !summary.isEmpty())
                 xmlRequest += "<su>" + summary + "</su>";
-            if (!body.isEmpty())
+            if (body != null && !body.isEmpty())
                 xmlRequest += "<bo>" + body + "</bo>";
             xmlRequest += "</insert>";
         } else if (msgType == MsgType.REMOVED) {
