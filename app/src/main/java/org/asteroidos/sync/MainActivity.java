@@ -133,6 +133,7 @@ public class MainActivity extends AppCompatActivity implements DeviceListFragmen
     private BluetoothLeScannerCompat mScanner;
     private SharedPreferences mPrefs;
     private OnBackPressedCallback mBackCallback;
+    private boolean mDisconnectRequested = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -208,7 +209,8 @@ public class MainActivity extends AppCompatActivity implements DeviceListFragmen
     @Override
     public void onDestroy() {
         super.onDestroy();
-        if (mStatus != IAsteroidDevice.ConnectionState.STATUS_CONNECTED)
+        if (!isChangingConfigurations()
+                && (mDisconnectRequested || mPrefs.getString(PREFS_DEFAULT_MAC_ADDR, "").isEmpty()))
             stopService(mSyncServiceIntent);
     }
 
@@ -275,6 +277,7 @@ public class MainActivity extends AppCompatActivity implements DeviceListFragmen
 
     @Override
     public void onConnectRequested() {
+        mDisconnectRequested = false;
         if (mScanner != null)
             mScanner.stopScan(scanCallback);
         try {
@@ -287,6 +290,7 @@ public class MainActivity extends AppCompatActivity implements DeviceListFragmen
 
     @Override
     public void onDisconnectRequested() {
+        mDisconnectRequested = true;
         try {
             Message msg = Message.obtain(null, SynchronizationService.MSG_DISCONNECT);
             msg.replyTo = mDeviceDetailMessenger;
