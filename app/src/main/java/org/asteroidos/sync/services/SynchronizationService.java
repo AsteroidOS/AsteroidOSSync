@@ -185,6 +185,27 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
         mBleMngr.disconnect().enqueue();
     }
 
+    public final void handleWriteFailed(int status) {
+        if (mState != ConnectionState.STATUS_CONNECTED || mDevice == null || mBleMngr == null)
+            return;
+        if (isWatchLinkUp()) return;
+        Log.w(TAG, "Write failed (" + status + ") and the watch is not connected anymore");
+        BluetoothDevice device = mDevice;
+        mBleMngr.abort();
+        mBleMngr.close();
+        onDeviceDisconnected(device, ConnectionObserver.REASON_LINK_LOSS);
+    }
+
+    private boolean isWatchLinkUp() {
+        BluetoothManager manager = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+        if (manager == null) return true;
+        try {
+            return manager.getConnectionState(mDevice, BluetoothProfile.GATT) == BluetoothProfile.STATE_CONNECTED;
+        } catch (SecurityException e) {
+            return true;
+        }
+    }
+
     final void handleSetDevice(BluetoothDevice device) {
         batteryPercentage = -1;
         SharedPreferences.Editor editor = mPrefs.edit();

@@ -89,7 +89,13 @@ public class AsteroidBleManager extends BleManager {
             Log.w(TAG, "No writable characteristic for " + characteristic + "; dropping write");
             return;
         }
-        writeCharacteristic(gattCharacteristic, data, gattCharacteristic.getWriteType()).split(CAPPED_SPLITTER).enqueue();
+        writeCharacteristic(gattCharacteristic, data, gattCharacteristic.getWriteType())
+                .split(CAPPED_SPLITTER)
+                .fail((device, status) -> {
+                    Log.w(TAG, "Write to " + characteristic + " failed: " + status);
+                    mSynchronizationService.handleWriteFailed(status);
+                })
+                .enqueue();
     }
 
     @NonNull
