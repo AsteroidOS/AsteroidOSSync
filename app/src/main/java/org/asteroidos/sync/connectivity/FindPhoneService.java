@@ -97,16 +97,15 @@ public class FindPhoneService implements IConnectivityService {
                     Log.e(TAG, "No ringtone available for find phone");
                     return;
                 }
-                MediaPlayer player = new MediaPlayer();
-                player.setAudioAttributes(new AudioAttributes.Builder()
+                mPlayer = new MediaPlayer();
+                mPlayer.setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ALARM)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build());
-                player.setDataSource(mCtx, alertUri);
+                mPlayer.setDataSource(mCtx, alertUri);
                 // Loop explicitly instead of relying on the sound file.
-                player.setLooping(true);
-                player.prepare();
-                mPlayer = player;
+                mPlayer.setLooping(true);
+                mPlayer.prepare();
             }
             if (!mPlayer.isPlaying()) {
                 mPlayer.start();
