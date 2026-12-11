@@ -70,7 +70,7 @@ public class AsteroidBleManager extends BleManager {
     final SynchronizationService mSynchronizationService;
     final ArrayList<BluetoothGattService> mGattServices;
     public final HashMap<UUID, IServiceCallback> recvCallbacks;
-    public HashMap<UUID, BluetoothGattCharacteristic> sendingCharacteristics;
+    public final HashMap<UUID, BluetoothGattCharacteristic> sendingCharacteristics = new HashMap<>();
 
     public AsteroidBleManager(@NonNull final Context context, SynchronizationService syncService) {
         super(context);
@@ -80,8 +80,10 @@ public class AsteroidBleManager extends BleManager {
     }
 
     public final void send(UUID characteristic, byte[] data) {
-        writeCharacteristic(sendingCharacteristics.get(characteristic), data,
-                Objects.requireNonNull(sendingCharacteristics.get(characteristic)).getWriteType()).split(CAPPED_SPLITTER).enqueue();
+        BluetoothGattCharacteristic target = sendingCharacteristics.get(characteristic);
+        if (target != null) {
+            writeCharacteristic(target, data, target.getWriteType()).split(CAPPED_SPLITTER).enqueue();
+        }
     }
 
     @NonNull
@@ -93,6 +95,7 @@ public class AsteroidBleManager extends BleManager {
                 mSynchronizationService.unsyncServices();
                 batteryCharacteristic = null;
                 mGattServices.clear();
+                sendingCharacteristics.clear();
             }
         };
     }
@@ -133,11 +136,13 @@ public class AsteroidBleManager extends BleManager {
                     notify = (properties & BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0;
                 }
             }
-            if (sendingCharacteristics == null)
-                sendingCharacteristics = new HashMap<>();
+            sendingCharacteristics.clear();
 
             for (IConnectivityService service : mSynchronizationService.getServices().values()) {
                 BluetoothGattService bluetoothGattService = gatt.getService(service.getServiceUUID());
+                if (bluetoothGattService == null) {
+                    continue;
+                }
                 List<UUID> sendUuids = new ArrayList<>();
                 service.getCharacteristicUUIDs().forEach((uuid, direction) -> {
                     if (direction == IConnectivityService.Direction.TO_WATCH)
@@ -147,11 +152,15 @@ public class AsteroidBleManager extends BleManager {
 
                 for (UUID uuid : sendUuids) {
                     BluetoothGattCharacteristic characteristic = bluetoothGattService.getCharacteristic(uuid);
-                    sendingCharacteristics.put(uuid, characteristic);
-                    bluetoothGattService.addCharacteristic(characteristic);
+                    if (characteristic != null) {
+                        sendingCharacteristics.put(uuid, characteristic);
+                    }
                 }
                 recvCallbacks.forEach((characteristic, callback) -> {
                     BluetoothGattCharacteristic characteristic1 = bluetoothGattService.getCharacteristic(characteristic);
+                    if (characteristic1 == null) {
+                        return;
+                    }
                     removeNotificationCallback(characteristic1);
                     setNotificationCallback(characteristic1).with((device, data) -> callback.call(data.getValue()));
                     enableNotifications(characteristic1).enqueue();
