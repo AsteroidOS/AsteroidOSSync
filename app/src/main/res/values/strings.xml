@@ -14,6 +14,7 @@
     <string name="connecting_formatted">Connecting to %s</string>
     <string name="connected_icon">Connected icon</string>
     <string name="battery_info_icon">Battery info icon</string>
+    <string name="battery_unknown" translatable="false">--%</string>
     <string name="screenshot_icon">Screenshot icon</string>
     <string name="finder_icon">Finder icon</string>
     <string name="settings_icon">Settings icon</string>

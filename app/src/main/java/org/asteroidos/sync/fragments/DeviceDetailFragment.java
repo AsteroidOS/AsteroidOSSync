@@ -18,7 +18,6 @@
 
 package org.asteroidos.sync.fragments;
 
-import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -46,6 +45,8 @@ import org.asteroidos.sync.connectivity.SilentModeService;
 import org.asteroidos.sync.connectivity.TimeService;
 import org.asteroidos.sync.services.PhoneStateReceiver;
 
+import java.text.NumberFormat;
+
 public class DeviceDetailFragment extends Fragment {
     private TextView mDisconnectedText;
     private TextView mBatteryText;
@@ -62,7 +63,7 @@ public class DeviceDetailFragment extends Fragment {
     private boolean mConnected = false;
 
     private IAsteroidDevice.ConnectionState mStatus = IAsteroidDevice.ConnectionState.STATUS_DISCONNECTED;
-    private int mBatteryPercentage = 100;
+    private int mBatteryPercentage = -1;
     private DeviceDetailFragment.OnDefaultDeviceUnselectedListener mDeviceListener;
     private DeviceDetailFragment.OnConnectRequestedListener mConnectListener;
     private DeviceDetailFragment.OnAppSettingsClickedListener mAppSettingsListener;
@@ -88,7 +89,6 @@ public class DeviceDetailFragment extends Fragment {
         setHasOptionsMenu(true);
     }
 
-    @SuppressLint("SetTextI18n")
     @Override
     public void onViewCreated(View view, Bundle savedInstanceState) {
         mFab = view.findViewById(R.id.fab);
@@ -101,7 +101,7 @@ public class DeviceDetailFragment extends Fragment {
 
         mDisconnectedText = view.findViewById(R.id.info_disconnected);
         mBatteryText = view.findViewById(R.id.info_battery);
-        mBatteryText.setText(mBatteryPercentage + " %");
+        updateBatteryText();
 
         mConnectedContent = view.findViewById(R.id.device_connected_content);
         mDisconnectedPlaceholder = view.findViewById(R.id.device_disconnected_placeholder);
@@ -184,6 +184,11 @@ public class DeviceDetailFragment extends Fragment {
 
     public void setStatus(IAsteroidDevice.ConnectionState status) {
         mStatus = status;
+        if (status == IAsteroidDevice.ConnectionState.STATUS_DISCONNECTED
+                || status == IAsteroidDevice.ConnectionState.STATUS_CONNECTING) {
+            mBatteryPercentage = -1;
+        }
+        if (mDisconnectedPlaceholder == null) return;
         if (status == IAsteroidDevice.ConnectionState.STATUS_CONNECTED){
             mDisconnectedPlaceholder.setVisibility(View.GONE);
             mConnectedContent.setVisibility(View.VISIBLE);
@@ -196,23 +201,30 @@ public class DeviceDetailFragment extends Fragment {
             mDisconnectedText.setText(R.string.disconnected);
             mFab.setImageResource(R.drawable.bluetooth_connect);
             mConnected = false;
+            updateBatteryText();
             setMenuVisibility(true);
         } else if (status == IAsteroidDevice.ConnectionState.STATUS_CONNECTING) {
             mDisconnectedPlaceholder.setVisibility(View.VISIBLE);
             mConnectedContent.setVisibility(View.GONE);
             mDisconnectedText.setText(R.string.connecting);
+            updateBatteryText();
             setMenuVisibility(true);
         } else {
             setMenuVisibility(false);
         }
     }
 
-    @SuppressLint("SetTextI18n")
     public void setBatteryPercentage(int percentage) {
-        try {
-            mBatteryText.setText(mBatteryPercentage + " %");
-            mBatteryPercentage = percentage;
-        } catch (IllegalStateException ignore) {
+        mBatteryPercentage = percentage;
+        updateBatteryText();
+    }
+
+    private void updateBatteryText() {
+        if (mBatteryText == null) return;
+        if (mBatteryPercentage >= 0 && mBatteryPercentage <= 100) {
+            mBatteryText.setText(NumberFormat.getPercentInstance().format(mBatteryPercentage / 100.0));
+        } else {
+            mBatteryText.setText(R.string.battery_unknown);
         }
     }
 
