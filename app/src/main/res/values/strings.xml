@@ -31,6 +31,9 @@
     <string name="downloading">Downloading…</string>
     <string name="downloaded">Downloaded</string>
     <string name="screenshot">Screenshot</string>
+    <string name="find_phone">Find Phone</string>
+    <string name="find_phone_ringing">Your phone is ringing</string>
+    <string name="stop">Stop</string>
     <string name="synchronize_time">Synchronize time</string>
     <string name="synchronize_weather">Locate weather automatically</string>
     <string name="notification_type_default">Default</string>
