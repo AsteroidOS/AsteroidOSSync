@@ -54,6 +54,7 @@ import org.asteroidos.sync.connectivity.SilentModeService;
 import org.asteroidos.sync.connectivity.TimeService;
 import org.asteroidos.sync.connectivity.WeatherService;
 
+import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -78,7 +79,7 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
     final Messenger mMessenger = new Messenger(new SynchronizationHandler(this));
     private final int NOTIFICATION = 2725;
     public BluetoothDevice mDevice;
-    public int batteryPercentage = 0;
+    public int batteryPercentage = -1;
     HashMap<UUID, IConnectivityService> bleServices;
     List<IService> nonBleServices;
     private NotificationManager mNM;
@@ -130,6 +131,7 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
     }
 
     final void handleSetDevice(BluetoothDevice device) {
+        batteryPercentage = -1;
         SharedPreferences.Editor editor = mPrefs.edit();
         Log.d(TAG, "handleSetDevice: " + device.toString());
         editor.putString(MainActivity.PREFS_DEFAULT_MAC_ADDR, device.getAddress());
@@ -241,6 +243,7 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
 
     @Override
     public final void onDeviceDisconnected(@NonNull BluetoothDevice device, int reason) {
+        batteryPercentage = -1;
         mState = ConnectionState.STATUS_DISCONNECTED;
         updateNotification();
         unsyncServices();
@@ -298,36 +301,51 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
 
     private void updateNotification() {
         handleUpdateConnectionStatus();
+        showNotification();
+    }
+
+    private void showNotification() {
+        if (mDevice == null) return;
+
+        CharSequence title = getText(R.string.app_name);
+        try {
+            String deviceName = mDevice.getName();
+            if (deviceName != null && !deviceName.isEmpty()) {
+                title = deviceName;
+            }
+        } catch (SecurityException e) {
+            e.printStackTrace();
+        }
+
         String status = getString(R.string.disconnected);
-        if (mDevice != null) {
-            try {
-                if (mState == ConnectionState.STATUS_CONNECTING)
-                    status = getString(R.string.connecting_formatted, mDevice.getName());
-                else if (mState == ConnectionState.STATUS_CONNECTED)
-                    status = getString(R.string.connected_formatted, mDevice.getName());
-            } catch (SecurityException e) {
-                e.printStackTrace();
+        String battery = null;
+        if (mState == ConnectionState.STATUS_CONNECTING) {
+            status = getString(R.string.connecting);
+        } else if (mState == ConnectionState.STATUS_CONNECTED) {
+            status = getString(R.string.connected);
+            if (batteryPercentage >= 0) {
+                battery = NumberFormat.getPercentInstance().format(batteryPercentage / 100.0);
             }
         }
 
-        if (mDevice != null) {
-            Intent intent = new Intent(this, MainActivity.class);
-            PendingIntent contentIntent = PendingIntent.getActivity(this, 0,
-                    intent, PendingIntent.FLAG_UPDATE_CURRENT + PendingIntent.FLAG_IMMUTABLE);
+        Intent intent = new Intent(this, MainActivity.class);
+        PendingIntent contentIntent = PendingIntent.getActivity(this, 0,
+                intent, PendingIntent.FLAG_UPDATE_CURRENT + PendingIntent.FLAG_IMMUTABLE);
 
-            Notification notification = new NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_stat_name)
-                    .setContentTitle(getText(R.string.app_name))
-                    .setContentText(status)
-                    .setContentIntent(contentIntent)
-                    .setOngoing(true)
-                    .setPriority(Notification.PRIORITY_MIN)
-                    .setShowWhen(false)
-                    .build();
+        Notification notification = new NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_name)
+                .setContentTitle(title)
+                .setContentText(status)
+                .setSubText(battery)
+                .setContentIntent(contentIntent)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setPriority(Notification.PRIORITY_MIN)
+                .setShowWhen(false)
+                .build();
 
-            mNM.notify(NOTIFICATION, notification);
-            startForeground(NOTIFICATION, notification);
-        }
+        mNM.notify(NOTIFICATION, notification);
+        startForeground(NOTIFICATION, notification);
     }
 
     @Override
@@ -343,11 +361,13 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
 
     @Override
     public void onDeviceConnecting(@NonNull BluetoothDevice device) {
+        batteryPercentage = -1;
         mState = ConnectionState.STATUS_CONNECTING;
         updateNotification();
     }
 
     private void handleUnSetDevice() {
+        batteryPercentage = -1;
         SharedPreferences.Editor editor = mPrefs.edit();
         if (mState != ConnectionState.STATUS_DISCONNECTED) {
             mBleMngr.disconnect().enqueue();
@@ -360,8 +380,13 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
     }
 
     public void handleUpdateBatteryPercentage(AsteroidBleManager.BatteryLevelEvent battery) {
+        if (battery.battery < 0 || battery.battery > 100) return;
         Log.d(TAG, "handleBattery: " + battery.battery + "%");
+        boolean changed = batteryPercentage != battery.battery;
         batteryPercentage = battery.battery;
+        // Do not broadcast connection status here: MainActivity responds to it
+        // by requesting the cached battery value, which would create a loop.
+        if (changed && mState == ConnectionState.STATUS_CONNECTED) showNotification();
         try {
             if (replyTo != null)
                 replyTo.send(Message.obtain(null, MSG_SET_BATTERY_PERCENTAGE, batteryPercentage, 0));
