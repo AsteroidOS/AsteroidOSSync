@@ -18,16 +18,21 @@
 
 package org.asteroidos.sync.services;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.provider.ContactsContract;
 import android.telephony.TelephonyManager;
+
+import androidx.core.content.ContextCompat;
 
 import org.asteroidos.sync.R;
 import java.util.Objects;
@@ -46,6 +51,11 @@ public class PhoneStateReceiver extends BroadcastReceiver {
 
             CallStateService handler = new CallStateService(context);
             if (TelephonyManager.EXTRA_STATE_RINGING.equals(state)) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                        && !intent.hasExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
+                        && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG)
+                                == PackageManager.PERMISSION_GRANTED)
+                    return;
                 handler.startRinging(intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER));
             } else if (TelephonyManager.EXTRA_STATE_IDLE.equals(state)
                     || TelephonyManager.EXTRA_STATE_OFFHOOK.equals(state)) {
