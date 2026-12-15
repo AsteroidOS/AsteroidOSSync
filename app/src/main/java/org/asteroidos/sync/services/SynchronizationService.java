@@ -151,13 +151,7 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
                     .useAutoConnect(true)
                     .timeout(0)
                     .retry(3, 200)
-                    .done(device1 -> {
-                        Log.d(TAG, "Connected to " + device1.getName());
-			// Now we read the current values of the GATT characteristics,
-			// _after_ the connection has been fully established, to avoid
-			// connection failures on Android 12 and later.
-                        mBleMngr.readCharacteristics();
-                    })
+                    .done(device1 -> Log.d(TAG, "Connected to " + device1.getName()))
                     .fail((device2, error) -> Log.e(TAG, "Failed to connect to " + device.getName() +
                             " with error code: " + error))
                     .enqueue();
@@ -278,7 +272,6 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
     @Override
     public final void onDeviceConnected(@NonNull BluetoothDevice device) {
         mState = ConnectionState.STATUS_CONNECTED;
-        mReconnectDelayMs = RECONNECT_MIN_DELAY_MS;
         updateNotification();
     }
 
@@ -293,8 +286,13 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
     @Override
     public final void onDeviceReady(@NonNull BluetoothDevice device) {
         mState = ConnectionState.STATUS_CONNECTED;
+        mReconnectDelayMs = RECONNECT_MIN_DELAY_MS;
         updateNotification();
         syncServices();
+        // Now we read the current values of the GATT characteristics,
+        // _after_ the connection has been fully established, to avoid
+        // connection failures on Android 12 and later.
+        mBleMngr.readCharacteristics();
         AsteroidBleManager.BatteryLevelEvent bevent = new AsteroidBleManager.BatteryLevelEvent();
         bevent.battery = batteryPercentage;
         handleUpdateBatteryPercentage(bevent);
