@@ -425,7 +425,7 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
         }
         try {
             startForeground(NOTIFICATION, notification);
-        } catch (SecurityException e) {
+        } catch (SecurityException | IllegalStateException e) {
             Log.e(TAG, "Could not promote to foreground", e);
         }
     }
@@ -436,6 +436,8 @@ public class SynchronizationService extends Service implements IAsteroidDevice, 
         mReconnectHandler.removeCallbacksAndMessages(null);
         unregisterReceiver(mBtStateReceiver);
         if (mBleMngr != null) {
+            mBleMngr.setConnectionObserver(null);
+            unsyncServices();
             mBleMngr.abort();
             mBleMngr.disconnect().enqueue();
         }
