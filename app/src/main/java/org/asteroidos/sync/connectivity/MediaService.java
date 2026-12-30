@@ -71,6 +71,8 @@ public class MediaService implements IConnectivityService,  MediaSessionManager.
     private MediaSessionManager mMediaSessionManager;
 
     private int mVolume;
+    // Last playing state sent to the watch, null when nothing was sent to it yet.
+    private Boolean mReportedPlaying = null;
 
     public MediaService(Context ctx, IAsteroidDevice device) {
         mDevice = device;
@@ -282,8 +284,13 @@ public class MediaService implements IConnectivityService,  MediaSessionManager.
         @Override
         public void onPlaybackStateChanged(@NonNull PlaybackState state) {
             super.onPlaybackStateChanged(state);
+            // Players also call this for position updates, about once a second for video. Sending
+            // those would keep the watch's Bluetooth awake.
+            boolean playing = state.getState() == PlaybackState.STATE_PLAYING;
+            if (mReportedPlaying != null && mReportedPlaying == playing) return;
+            mReportedPlaying = playing;
             byte[] data = new byte[1];
-            data[0] = (byte)(state.getState() == PlaybackState.STATE_PLAYING ?  1 : 0);
+            data[0] = (byte)(playing ? 1 : 0);
             mDevice.send(AsteroidUUIDS.MEDIA_PLAYING_CHAR, data, MediaService.this);
         }
 
@@ -310,6 +317,7 @@ public class MediaService implements IConnectivityService,  MediaSessionManager.
             if(mMediaController == null) {
                 // Attach new controller
                 mMediaController = controllers.get(0);
+                mReportedPlaying = null;
                 mMediaController.registerCallback(mMediaCallback);
                 mMediaCallback.onMetadataChanged(mMediaController.getMetadata());
                 if (mMediaController.getPlaybackState() != null)
