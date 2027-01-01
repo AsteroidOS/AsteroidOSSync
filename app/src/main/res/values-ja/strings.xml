@@ -50,7 +50,7 @@
     <string name="intro_slide3_title">位置とBluetooth</string>
     <string name="intro_slide3_subtitle">近くにある Bluetooth 低消費電力デバイスをスキャンし接続するため。</string>
     <string name="intro_slide5_title">バッテリーの最適化</string>
-    <string name="intro_slide5_subtitle">このアプリをバックグラウンドで実行させるには、次のメニューの AsteroidOS 同期の「バッテリー最適化」を無効にしてください。</string>
+    <string name="intro_slide5_subtitle">通信を確実にするために、このアプリの「常にバックラウンドで実行」を許可することができます:</string>
     <string name="intro_slideerror_title">Bluetooth 低消費電力サポート</string>
     <string name="grant_permission">アクセス許可の付与</string>
     <string name="please_grant_permissions">このアクセス許可を付与してください</string>
@@ -74,4 +74,6 @@
     <string name="location_disabled_message">時計を見つけるには位置情報サービスを有効にする必要があります。ペアリング終了後、再び安全に無効化できます。</string>
     <string name="intro_slide6_title">電話/端末通知</string>
     <string name="intro_slide6_subtitle">時計の現在の接続状態を表示します。</string>
+    <string name="intro_slideandroidgo_subtitle">Android Go は通知アクセスを許可しておらず、バックグラウンドプロセスを制限しているためサポートされていません。root ユーザーには build.prop ファイル内の「ro.config.low_ram」フラグを「false」にする回避策があります。</string>
+    <string name="location_disabled_title">位置情報が無効</string>
 </resources>
